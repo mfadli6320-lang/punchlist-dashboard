@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Punchlist Dashboard</title>
+
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+
+<body class="p-4 bg-light">
+
+<h3>📋 Punchlist Dashboard</h3>
+
+<!-- NAVIGATION (SIMPLIFIED) -->
+<div class="mb-3 d-flex gap-2">
+    <a href="/" class="btn btn-outline-secondary btn-sm">🏠 Dashboard</a>
+    <a href="/average.html" class="btn btn-outline-success btn-sm">📈 Average</a>
+</div>
+
+<!-- FILTER PERIOD -->
+<select class="form-select w-25 mb-3" onchange="filterPeriod(this.value)">
+    <option value="ALL">ALL PERIOD</option>
+    <option value="25">PERIOD 25</option>
+    <option value="26">PERIOD 26</option>
+</select>
+
+<table class="table table-bordered table-striped">
+    <thead class="table-dark">
+        <tr>
+            <th>Period</th>
+            <th>System</th>
+            <th>Equipment</th>
+            <th>Problem</th>
+            <th>Solution</th>
+            <th>Status</th>
+            <th>Progress</th>
+            <th>Photo</th>
+            <th>Action</th>
+        </tr>
+    </thead>
+
+    <tbody id="data"></tbody>
+</table>
+
+<hr>
+
+<h5>📊 Progress per Problem</h5>
+<canvas id="statusChart"></canvas>
+
+<script>
+
+let allData = [];
+let statusChart;
+
+// ======================
+async function loadData() {
+    const res = await fetch("/api/reports");
+    allData = await res.json();
+
+    render(allData);
+    updateChart(allData);
+}
+
+// ======================
+function render(data) {
+
+    let html = "";
+
+    data.forEach(item => {
+
+        let color = item.status === "CLOSE" ? "green" : "red";
+
+        html += `
+        <tr>
+            <td>${item.period}</td>
+            <td>${item.system}</td>
+            <td>${item.equipment}</td>
+            <td>${item.problem}</td>
+            <td>${item.solution || "-"}</td>
+
+            <td style="color:${color}; font-weight:bold">
+                ${item.status}
+            </td>
+
+            <td>
+                <input type="range" min="0" max="100" value="${item.progress}"
+                onchange="updateProgress('${item._id}', this.value)">
+                ${item.progress}%
+            </td>
+
+            <td>
+                ${item.photo
+                    ? `<img src="${item.photo}" width="60">`
+                    : `<input type="file" onchange="uploadPhoto('${item._id}', this)">`
+                }
+            </td>
+
+            <td>
+                <button class="btn btn-success btn-sm"
+                onclick="closeTask('${item._id}')">
+                CLOSE
+                </button>
+            </td>
+        </tr>`;
+    });
+
+    document.getElementById("data").innerHTML = html;
+}
+
+// ======================
+function filterPeriod(period) {
+
+    if (period === "ALL") {
+        render(allData);
+        updateChart(allData);
+    } else {
+        let filtered = allData.filter(d => String(d.period) === String(period));
+        render(filtered);
+        updateChart(filtered);
+    }
+}
+
+// ======================
+async function updateProgress(id, value) {
+    await fetch(`/api/reports/${id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ progress: value })
+    });
+
+    loadData();
+}
+
+// ======================
+async function closeTask(id) {
+    await fetch(`/api/reports/${id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: "CLOSE", progress: 100 })
+    });
+
+    loadData();
+}
+
+// ======================
+async function uploadPhoto(id, input) {
+
+    const formData = new FormData();
+    formData.append("photo", input.files[0]);
+
+    await fetch(`/api/upload/${id}`, {
+        method: "POST",
+        body: formData
+    });
+
+    loadData();
+}
+
+// ======================
+function updateChart(data) {
+
+    const labels = data.map(d => `${d.period}-${d.equipment}`);
+    const values = data.map(d => d.progress);
+
+    if (statusChart) statusChart.destroy();
+
+    statusChart = new Chart(document.getElementById("statusChart"), {
+        type: "bar",
+        data: {
+            labels: labels,
+            datasets: [{
+                label: "Progress (%)",
+                data: values
+            }]
+        },
+        options: {
+            scales: {
+                y: { beginAtZero: true, max: 100 }
+            }
+        }
+    });
+}
+
+// ======================
+setInterval(loadData, 5000);
+
+loadData();
+
+</script>
+
+</body>
+</html>
